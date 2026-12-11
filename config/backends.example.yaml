@@ -6,8 +6,8 @@
 # Las rutas relativas se resuelven desde la carpeta donde se lanza la GUI (la raíz del repo);
 # `~` es la carpeta del usuario (también en Windows).
 # Índice de modelos publicado por el repo del modelo (JSON, ver model_update.py). Con esta clave
-# aparece el botón "Buscar modelos nuevos". Ejemplo con GitHub Releases (repo público):
-models_index_url: https://github.com/tinchofiuba/SegmentacionEsferoides/releases/latest/download/models.json
+# aparece el botón "Buscar modelos nuevos". Si el repo es privado, la GUI pide un token la primera vez:
+models_index_url: https://raw.githubusercontent.com/tinchofiuba/ModelosEsferoides/main/models.json
 backends:
   # U-Net / U-ResNet (segmentación semántica: logits por píxel).
   # Instalación de modelos: copiar la carpeta de cada modelo (con su .onnx y .yaml) dentro de ./models/

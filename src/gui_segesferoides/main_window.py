@@ -21,7 +21,9 @@ from PyQt5.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -829,11 +831,20 @@ class MainWindow(QMainWindow):
 
     def _on_check_updates(self):
         folder = self._models_folder()
+        token = self.settings.value("models_token", "") or None
 
         def check():
-            return model_update.pending_updates(model_update.fetch_index(self.index_url), folder)
+            try:
+                models = model_update.fetch_index(self.index_url, token)
+            except model_update.AccessDenied as exc:
+                return exc
+            return model_update.pending_updates(models, folder)
 
         def found(pending):
+            if isinstance(pending, model_update.AccessDenied):
+                if self._ask_token(str(pending)):
+                    self._on_check_updates()
+                return
             if not pending:
                 self.status_label.setText("Los modelos están al día.")
                 QMessageBox.information(self, "Modelos", "No hay modelos nuevos.")
@@ -842,13 +853,27 @@ class MainWindow(QMainWindow):
             if QMessageBox.question(self, "Modelos nuevos", f"Hay modelos para instalar:\n{lines}\n\n¿Descargarlos?") \
                     != QMessageBox.Yes:
                 return
-            self._download_models(pending, folder)
+            self._download_models(pending, folder, token)
 
         self._run_async(check, found, self._on_update_failed, "Buscando modelos nuevos...")
 
-    def _download_models(self, pending, folder):
+    def _ask_token(self, reason):
+        """Pide el token del repo de modelos y lo guarda en esta computadora. False si se cancela."""
+        token, ok = QInputDialog.getText(self, "Token de acceso", f"{reason}\n\nPegá el token que te pasaron:",
+                                         QLineEdit.Password)
+        token = token.strip()
+        if not ok or not token:
+            self.status_label.setText("No se consultaron los modelos: falta el token de acceso.")
+            return False
+        self.settings.setValue("models_token", token)
+        self.settings.sync()
+        if os.path.isfile(self.settings.fileName()):   # en Windows las preferencias van al registro
+            os.chmod(self.settings.fileName(), 0o600)
+        return True
+
+    def _download_models(self, pending, folder, token=None):
         def download():
-            return [model_update.download_model(m, folder) for m in pending]
+            return [model_update.download_model(m, folder, token) for m in pending]
 
         def done(paths):
             spec = self.combo_backend.currentData()

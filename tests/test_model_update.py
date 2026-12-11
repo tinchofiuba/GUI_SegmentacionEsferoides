@@ -1,10 +1,13 @@
 import hashlib
+import io
 import json
 import pathlib
+import urllib.error
+import urllib.request
 
 import pytest
 
-from gui_segesferoides.model_update import download_model, fetch_index, pending_updates
+from gui_segesferoides.model_update import AccessDenied, download_model, fetch_index, pending_updates
 
 
 def make_release(tmp_path, onnx=b"weights-v1", name="m_2026"):
@@ -47,3 +50,57 @@ def test_index_rejects_path_traversal_names(tmp_path):
     from gui_segesferoides.model_update import parse_index
     with pytest.raises(ValueError):
         parse_index({"schema": 1, "models": [{"name": "../x", "onnx": "a", "yaml": "b", "sha256": "c"}]}, "file:///r/")
+
+
+def fake_github(monkeypatch, responses):
+    """Reemplaza urlopen: `responses` = {url: bytes | código de error}. Devuelve los pedidos hechos."""
+    seen = []
+
+    def urlopen(request, timeout=None):
+        seen.append(request)
+        body = responses.get(request.full_url, 404)
+        if isinstance(body, int):
+            raise urllib.error.HTTPError(request.full_url, body, "error", {}, None)
+        return io.BytesIO(body)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return seen
+
+
+RAW = "https://raw.githubusercontent.com/o/r/main/models.json"
+DOWNLOAD = "https://github.com/o/r/releases/download/v1/m"
+API = "https://api.github.com/repos/o/r"
+
+
+def test_private_repo_is_read_through_the_api_without_forwarding_the_token(tmp_path, monkeypatch):
+    sha = hashlib.sha256(b"w").hexdigest()
+    index = {"schema": 1, "models": [{"name": "m", "onnx": DOWNLOAD + ".onnx", "yaml": DOWNLOAD + ".yaml",
+                                      "sha256": sha}]}
+    assets = {"assets": [{"name": "m.onnx", "url": API + "/releases/assets/1"},
+                         {"name": "m.yaml", "url": API + "/releases/assets/2"}]}
+    seen = fake_github(monkeypatch, {
+        API + "/contents/models.json?ref=main": json.dumps(index).encode(),
+        API + "/releases/tags/v1": json.dumps(assets).encode(),
+        API + "/releases/assets/1": b"w",
+        API + "/releases/assets/2": b"schema: 1\n"})
+    models = fetch_index(RAW, "secreto")
+    download_model(models[0], str(tmp_path), "secreto")
+    assert (tmp_path / "m" / "m.onnx").read_bytes() == b"w"
+    for request in seen:
+        assert request.unredirected_hdrs["Authorization"] == "Bearer secreto"
+        assert "Authorization" not in request.headers   # `headers` sí se copia al redirigir
+
+
+@pytest.mark.parametrize("token, code", [(None, 404), ("vencido", 401), ("de-otro-repo", 404)])
+def test_private_repo_without_valid_token_is_access_denied(monkeypatch, token, code):
+    url = API + "/contents/models.json?ref=main" if token else RAW
+    fake_github(monkeypatch, {url: code})
+    with pytest.raises(AccessDenied):
+        fetch_index(RAW, token)
+
+
+def test_token_is_never_sent_outside_github_api(monkeypatch):
+    url = "https://example.org/models.json"
+    seen = fake_github(monkeypatch, {url: b'{"schema": 1, "models": []}'})
+    fetch_index(url, "secreto")
+    assert not seen[0].unredirected_hdrs and "Authorization" not in seen[0].headers

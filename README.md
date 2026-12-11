@@ -24,6 +24,11 @@ Solo hace falta Python (lo instala `uv`); no se necesita torch, GPU ni el repo d
 del modelo, compara el sha256 de cada `.onnx` con el instalado y descarga los nuevos o cambiados (verifica
 la integridad antes de instalar). El más reciente queda cargado. Código: `model_update.py`.
 
+Los modelos se publican en `ModelosEsferoides`, que es privado: la primera vez la GUI pide un **token de
+acceso** y lo guarda en las preferencias del usuario (sin cifrar). Si el token vence, lo vuelve a pedir.
+Quien administra el repo lo crea en GitHub (*Settings → Developer settings → Fine-grained tokens*), con
+acceso solo a `ModelosEsferoides` y permiso **Contents: Read-only**.
+
 Siempre se lanza desde la raíz del repo (las rutas de `models/` son relativas). Sin
 `config/backends.yaml` se usa `config/backends.example.yaml` (modelos en `./models`); para otras
 rutas copiarlo a `config/backends.yaml` y editarlo.

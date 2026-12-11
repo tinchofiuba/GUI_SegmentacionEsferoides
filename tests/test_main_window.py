@@ -7,9 +7,10 @@ import pytest
 from fake_backend import FakeBackend
 from PyQt5.QtCore import QEvent, QPointF, QSettings, Qt
 from PyQt5.QtGui import QMouseEvent
-from PyQt5.QtWidgets import QApplication, QFileDialog, QGroupBox, QMenu, QMessageBox, QShortcut
+from PyQt5.QtWidgets import QApplication, QFileDialog, QGroupBox, QInputDialog, QMenu, QMessageBox, QShortcut
 
 from gui_segesferoides import main_window as main_window_module
+from gui_segesferoides import model_update
 from gui_segesferoides.config import BackendSpec
 from gui_segesferoides.image_canvas import (
     TOOL_ANALYZE,
@@ -1610,3 +1611,28 @@ def test_manifest_options_become_controls_and_reach_the_backend(qapp, window):
     window._rebuild_option_controls()
     assert window.option_widgets == {}
 
+
+
+def test_private_models_repo_asks_for_the_token_once_and_keeps_it(window, qapp, monkeypatch):
+    used, asked = [], []
+
+    def fetch_index(url, token=None):
+        used.append(token)
+        if token != "secreto":
+            raise model_update.AccessDenied("El repositorio de modelos pide un token de acceso.")
+        return []
+
+    def get_text(*args, **kwargs):
+        asked.append(args)
+        return " secreto ", True
+
+    monkeypatch.setattr(model_update, "fetch_index", fetch_index)
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(get_text))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    window.settings.remove("models_token")
+    window._on_check_updates()
+    wait_idle(qapp, window)
+    window._on_check_updates()
+    wait_idle(qapp, window)
+    assert used == [None, "secreto", "secreto"] and len(asked) == 1
+    window.settings.remove("models_token")
